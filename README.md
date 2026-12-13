@@ -1,7 +1,3 @@
-## GitHub / Streamlit deployment
-
-Upload the contents of this folder to the repository root, including models/phishing_model.joblib. Deploy app.py on Streamlit Community Cloud. Select Python 3.12. The model metadata records scikit-learn 1.10.0; availability and cloud compatibility must be verified at deployment. The public app uses per-session history rather than shared SQLite to avoid exposing other users’ URLs. History resets when the session ends and is capped at 1000 scans. The original SQLite module is retained for local reference. Training CSV and screenshots are excluded from this deployment package; obtain the dataset from its source if retraining. The project report describes the original local version.
-
 # PhishGuard AI — URL Phishing Detection
 
 An educational URL-focused phishing detection project. It extracts URL features locally, compares a Random Forest with a character n-gram classifier, and stores scan history in SQLite. The application never visits the URL.
