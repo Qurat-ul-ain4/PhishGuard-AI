@@ -1,11 +1,11 @@
 # PhishGuard AI — URL Phishing Detection
 
-An educational URL-focused phishing detection project. It extracts URL features locally, compares a Random Forest with a character n-gram classifier, and stores scan history in SQLite. The application never visits the URL.
+An educational URL-focused phishing detection project. It extracts URL features locally, produces an explainable baseline score, can use a trained Random Forest, and stores scan history in SQLite. The application never visits the URL.
 
 ## Run on Linux
 
 ```bash
-cd PhishGuard_GitHub
+cd "Info Sec"
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
@@ -17,15 +17,13 @@ Streamlit prints a local address (usually `http://localhost:8501`). On Windows, 
 
 ## Train the ML model
 
-The project was trained with the UCI PhiUSIIL CSV at `dataset/phishing.csv`. Its headers are `URL` and lowercase `label`; source labels are `0` phishing and `1` legitimate. Run:
+Place a licensed, labelled CSV at `dataset/phishing.csv`. It must have columns `URL` and `Label`, with `0` for legitimate and `1` for phishing. Then run:
 
 ```bash
-python train_model.py dataset/phishing.csv --url-column URL --label-column label --phishing-label 0
+python train_model.py
 ```
 
-The `--phishing-label 0` option maps UCI labels to the app's internal convention (1=phishing). For another dataset, check its labels and license first, then supply matching column names and the value that means phishing.
-
-For different column names, use `python train_model.py path/to/data.csv --url-column url --label-column label`. The script normalizes and deduplicates URLs, canonicalizes away scheme and a leading `www` to reduce collection-format shortcuts, separates train/test by hostname to reduce same-site leakage, compares a numeric Random Forest with a character n-gram URL model, and saves the higher-F1 model. It reports accuracy, precision, recall, F1, and confusion matrix for both on the same held-out split. The saved model is included for deployment. Do not claim metrics until training has been run on a suitable dataset; keep the dataset source/license in your report.
+For different column names, use `python train_model.py path/to/data.csv --url-column url --label-column label`. The script normalizes and deduplicates URLs before a stratified 80/20 split, trains a Random Forest, and reports accuracy, precision, recall, F1, and confusion matrix on the held-out split. The saved model is ignored by Git. Do not claim metrics until training has been run on a suitable dataset; keep the dataset source/license in your report.
 
 Until a model exists, the app clearly identifies results as an explainable heuristic baseline. A risk score is not a calibrated probability and neither output guarantees a link is safe or malicious.
 
