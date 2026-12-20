@@ -2,5 +2,10 @@
 __pycache__/
 *.py[cod]
 scan_history.db
-dataset/*.csv
+models/*.joblib
 .streamlit/secrets.toml
+dataset/*.csv
+!models/ensemble.joblib
+models/feed.json
+*.db
+.env

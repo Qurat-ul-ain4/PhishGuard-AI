@@ -1,45 +1,45 @@
-# PhishGuard AI — URL Phishing Detection
+# PhishGuard AI
 
-An educational URL-focused phishing detection project. It extracts URL features locally, produces an explainable baseline score, compares a character n-gram classifier and a Random Forest, and stores scan history in SQLite. The application never visits the URL.
+Streamlit URL review for an Information Security course. The app checks the actual hostname, displays three model estimates and explains the address evidence behind each decision. It does not visit pasted sites.
 
-## Run on Linux
+## Run
 
-```bash
-cd PhishGuard-AI
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-streamlit run app.py
-```
+Use Python 3.12 in a virtual environment. The entry point is app.py.
 
-Streamlit prints a local address (usually `http://localhost:8501`). On Windows, activate with `.venv\\Scripts\\Activate.ps1` and run the same `pip` and `streamlit` commands.
+    python -m pip install -r requirements.txt
+    python -m streamlit run app.py
 
-## Compare methods
+For regression tests run the following from the repository root.
 
-Both trained models are included. Use Python 3.11 or 3.12. Run a scan to see three scores. The character model is primary, followed by Random Forest if unavailable, then a rules baseline. Warnings identify failures. Only the primary score enters history. Scores are uncalibrated and may be wrong.
+    python -m pip install pytest qrcode
+    python -m pytest -q test_comparison.py
 
-## Reproduce training
+Try a LinkedIn profile, a university portal and a misleading address in Bulk mode. The examples below are test inputs. The final example should trigger a warning.
 
-Use the [UCI PhiUSIIL dataset](https://archive.ics.uci.edu/dataset/967/phiusil-phishing-url-dataset) by Prasad and Chandra (2024), CC BY 4.0. Save its CSV as dataset/phishing.csv. Run:
+    https://www.linkedin.com/in/sample-student
+    https://enrollment.aiou.edu.pk/
+    https://linkedin.com.example.org/
 
-```bash
-python train_model.py dataset/phishing.csv --url-column URL --label-column label --phishing-label 0
-```
+## What the result means
 
-The split separates hostnames. Training writes models/forest.joblib and models/phishing_model.joblib. For generic URL/Label data the default phishing label is 1. Only load trusted joblib files. To check the dashboard, install pytest and run `python -m pytest -q test_comparison.py`.
+The hostname models ignore page paths, tracking parameters and profile IDs. Separate rules inspect user information before @, brand spelling, redirects embedded in query values, HTTP, ports, short links and internationalized names. An official-looking name does not override a threat match. Low risk concerns the address only. Compromised hosts, user content, hidden redirects and new threats may go undetected.
 
-## Project files
+The three estimates come from character TF-IDF with SGD, Random Forest and XGBoost. A logistic stack combines them. The rule verdict is separate. Signed terms explain the linear classifier only. If the ensemble fails, the dashboard labels any available older models as comparison only. Never load joblib files from untrusted sources.
 
-- `app.py` — Streamlit dashboard, scanner form, result explanations, history view
-- `feature_extraction.py` — local URL parsing and numeric feature extraction
-- `train_model.py` — deduplicated training/evaluation flow
-- `detector.py` — inference and transparent baseline fallback
-- `database.py` — SQLite history and dashboard counts
-- `dataset/` — add a properly licensed labelled dataset here
-- `models/` — trained model output is created here
+## Privacy and optional checks
 
-## Security scope
+History is off by default. The previous SQLite database is no longer read or written. Remove historical data separately according to your retention policy. Only use public links without credentials. A Streamlit server receives inputs, including uploaded files. Session history keeps domains and verdicts only. Feedback stays in the session until exported. Neither feedback nor history automatically retrains models.
 
-This MVP inspects URL text only. It does not resolve DNS, follow redirects, fetch webpages, or open submitted links, which avoids exposing the app to malicious content during analysis. Do not test by visiting suspicious URLs. Scan history stores the submitted URL locally; avoid entering private tokens or sensitive query strings.
+- Optional single scans can send the origin to [Google Safe Browsing](https://developers.google.com/safe-browsing/reference/rest/v5/urls/search) or the hostname to [VirusTotal](https://docs.virustotal.com/reference/domain-info). Set SAFE_BROWSING_KEY or VT_API_KEY as private environment variables or top-level Streamlit secrets. Follow the providers' terms and quotas. No keys are required for local scans. Results for origins cannot rule out malicious paths.
+- The VirusTotal report uses historical DNS, certificate and registration data when present. It does not perform a TLS handshake. QR and bulk scans do not use online lookups.
+- Optional HTML analysis inspects user-supplied public snapshots only. It cannot verify the source, follow redirects or execute scripts. Its findings are separate from the address verdict.
+- For an authorized OpenPhish text feed or verified online PhishTank CSV, run python import_feed.py PATH. Refresh manually and restart after changes. Exact URL hashes are local. A stale list can produce false alarms and missed detections.
+- Limits are per session. Use deployment-level throttling for a public service.
 
+## Training and evaluation
+
+See [Project report](PROJECT_REPORT.md) and [metrics](metrics.json). Reproduce with the [UCI PhiUSIIL dataset](https://archive.ics.uci.edu/dataset/967/phiusil-phishing-url-dataset) by Prasad and Chandra (2024), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Save the supplied CSV as dataset/phishing.csv. Labels in the source are 0 for phishing and 1 for legitimate.
+
+    python train_model.py dataset/phishing.csv
+
+Training writes models/ensemble.joblib and metrics.json. The two older joblib files are retained for degraded mode. Verify that all tests pass before deploying a retrained model.

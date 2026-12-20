@@ -1,83 +1,323 @@
-from __future__ import annotations
-
+import os, re, ipaddress, joblib, idna, requests, hashlib, json
+from urllib.parse import urlsplit, parse_qsl, unquote
 from pathlib import Path
-from urllib.parse import urlparse
+from evidence import domain_report
+from functools import lru_cache
+from difflib import SequenceMatcher
+from feature_extraction import root, features, psl
 
-import joblib
-import pandas as pd
+BASE = Path(__file__).parent
+NAMES = ["Character n-grams", "Random Forest", "XGBoost"]
+BRANDS = ["linkedin", "google", "microsoft", "github", "facebook", "paypal"]
+KNOWN = {
+    "linkedin.com",
+    "google.com",
+    "github.com",
+    "youtube.com",
+    "microsoft.com",
+    "facebook.com",
+    "paypal.com",
+    "aiou.edu.pk",
+}
+SHORT = {
+    "bit.ly",
+    "tinyurl.com",
+    "t.co",
+    "lnkd.in",
+    "goo.gl",
+    "ow.ly",
+    "rb.gy",
+    "cutt.ly",
+    "is.gd",
+}
 
-from feature_extraction import FEATURE_NAMES, canonicalize_url, extract_features, normalize_url
 
-MODEL_PATH = Path(__file__).parent / "models" / "phishing_model.joblib"
+@lru_cache(1)
+def load():
+    return joblib.load(BASE / "models/ensemble.joblib")
 
 
-def _valid_url(value: str) -> tuple[str, str | None]:
-    normalized = normalize_url(value)
-    parsed = urlparse(normalized)
-    if not value.strip():
-        return normalized, "Please enter a URL."
-    if not parsed.hostname or ("." not in parsed.hostname and parsed.hostname != "localhost"):
-        return normalized, "Enter a valid URL with a hostname, such as example.com."
+def predict(host):
+    v, models, blend, low, high = load()
+    h = host.removeprefix("www.")
+    row = v.transform([h])
+    nums = [features(h)]
+    scores = [
+        float(m.predict_proba(nums if i else row)[0, 1]) for i, m in enumerate(models)
+    ]
+    p = float(blend.predict_proba([scores])[0, 1])
+    effects = row.multiply(models[0].coef_[0]).tocoo()
+    inverse = vocabulary()
+    terms = sorted(zip(effects.data, effects.col), key=lambda t: -abs(t[0]))[:3]
+    detail = ", ".join(f"{inverse[i]} ({w:+.2f})" for w, i in terms)
+    return p, low, high, dict(zip(NAMES, scores)), detail
+
+
+@lru_cache(1)
+def vocabulary():
+    return {i: t for t, i in load()[0].vocabulary_.items()}
+
+
+def reputation(origin):
+    key = os.getenv("SAFE_BROWSING_KEY")
+    if not key:
+        return "Google Safe Browsing unavailable (no key)", False
     try:
-        parsed.port
-    except ValueError:
-        return normalized, "The URL contains an invalid port."
-    if any(ch.isspace() for ch in normalized):
-        return normalized, "The URL cannot contain spaces."
-    return normalized, None
+        res = requests.get(
+            "https://safebrowsing.googleapis.com/v5/urls:search",
+            params={"urls": origin},
+            headers={"X-Goog-Api-Key": key},
+            timeout=4,
+            allow_redirects=False,
+        )
+        if res.status_code == 200:
+            body = res.json()
+            if isinstance(body, dict) and "cacheDuration" in body:
+                if body.get("threats"):
+                    return "Google Safe Browsing flagged this origin", True
+                return "No Google Safe Browsing match for origin only", False
+    except (requests.RequestException, ValueError):
+        pass
+    return "Google Safe Browsing unavailable", False
 
 
-def analyze_url(value: str) -> dict:
+def parse(value):
+    s = value.strip()
+    if not s or len(s) > 8192 or re.search(r"[\s\x00-\x1f\x7f\\]", s):
+        raise ValueError
+    if not re.match("(?i)^https?://", s):
+        if "://" in s.split("?")[0]:
+            raise ValueError
+        s = "https://" + s
+    u = urlsplit(s)
+    if u.scheme not in ("http", "https") or not u.hostname or u.port == 0:
+        raise ValueError
+    h = u.hostname.removesuffix(".")
     try:
-        normalized, error = _valid_url(value)
+        ipaddress.ip_address(h)
     except ValueError:
-        return {"error": "Invalid URL."}
-    if error:
-        return {"error": error}
-    features = extract_features(normalized)
-    reasons: list[str] = []
-    if features["has_ip"]: reasons.append("The hostname is an IP address rather than a familiar domain.")
-    if features["has_at"]: reasons.append("The URL contains an @ symbol that can make its destination confusing.")
-    if features["has_punycode"]: reasons.append("The domain uses punycode encoded characters.")
-    if features["has_shortener"]: reasons.append("A URL shortener hides the final destination.")
-    if features["url_length"] > 100: reasons.append("The URL is unusually long.")
-    if features["count_subdomains"] >= 3: reasons.append("The hostname has several subdomains.")
-    if features["has_suspicious_word"]: reasons.append("The URL contains a word often used in account or credential lures.")
-    if features["has_double_slash_path"]: reasons.append("The URL path contains repeated slashes.")
-    if features["count_hyphens"] >= 4: reasons.append("The URL contains an unusually high number of hyphens.")
+        h = idna.encode(h, uts46=True, std3_rules=True).decode()
+        if "." not in h or re.fullmatch(r"(?:0x[0-9a-f]+|[0-9]+)", h.split(".")[-1]):
+            raise ValueError
+    return u, h
 
 
+def analyze_url(value, online=False, vt=False):
+    try:
+        u, h = parse(value)
+    except (ValueError, UnicodeError):
+        return {
+            "error": "Enter a valid HTTP(S) address with a full hostname. Check spaces, port and brackets (limit 8192 characters)."
+        }
+    r = root(h)
+    reasons = [f"Actual host is {h}. Domain boundary is {r}."]
+    severe = []
+    warn = []
+    unknown = []
+    info = []
+    try:
+        ip = ipaddress.ip_address(h)
+    except ValueError:
+        ip = None
+    known = r in KNOWN
+    if known:
+        info.append("Recognized domain boundary. Individual pages can still be unsafe.")
+    if h == "enrollment.aiou.edu.pk":
+        info.append("This hostname matches the AIOU student CMS guide.")
+    if r == "linkedin.com" and u.path.startswith(
+        ("/in/", "/jobs/", "/company/", "/help/")
+    ):
+        info.append(
+            "LinkedIn domain and a common profile, jobs, help or company path match."
+        )
+    if h.startswith(("cms.", "portal.", "enrollment.")) or ".edu." in h:
+        info.append(
+            "Portal-style address. Course IDs and login paths do not raise the hostname score. Verify ownership with your university."
+        )
+    if u.username is not None:
+        severe.append(
+            "Text before @ is user information. The destination is " + h + "."
+        )
+    if ip:
+        unknown.append("Direct IP address. Domain ownership cannot be checked.")
+    elif not psl(h).suffix:
+        unknown.append("No recognized public suffix. Domain ownership is unclear.")
+    if (
+        h
+        in (
+            "docs.google.com",
+            "drive.google.com",
+            "sites.google.com",
+            "forms.gle",
+            "github.com",
+        )
+        or r == "linkedin.com"
+        and u.path.startswith(("/posts/", "/feed/"))
+    ):
+        warn.append("User-posted content has not been verified. Check who shared it.")
+    if r in SHORT:
+        unknown.append("Shortened link. Final destination is hidden.")
+    if "xn--" in h:
+        warn.append("Internationalized hostname. Check the spelling in its ASCII form.")
+    if u.scheme == "http":
+        warn.append("HTTP does not protect data in transit.")
+    if u.port and u.port != (443 if u.scheme == "https" else 80):
+        warn.append("Nonstandard port. Confirm it with the site owner.")
+    for brand in BRANDS:
+        if r == brand + ".com":
+            continue
+        label = r.split(".")[0]
+        if ("." + brand + ".com.") in ("." + h):
+            severe.append(f"{brand}.com appears before the real domain {r}.")
+        elif (
+            label == brand
+            or brand in h.split(".")
+            or any(
+                brand in part and re.search("login|verify|secure|account", part)
+                for part in h.split(".")
+            )
+        ):
+            warn.append(f"Brand name {brand} appears outside its usual .com domain.")
+        elif label != brand and SequenceMatcher(None, label, brand).ratio() >= 0.85:
+            warn.append(f"Domain spelling resembles {brand}. Check for impersonation.")
+    for k, x in parse_qsl(u.query, keep_blank_values=True):
+        if k.lower() in (
+            "url",
+            "redirect",
+            "redirect_uri",
+            "next",
+            "target",
+            "return",
+            "returnurl",
+            "continue",
+            "dest",
+            "destination",
+            "redirect_url",
+            "redir",
+            "out",
+            "to",
+            "u",
+            "q",
+        ):
+            x = unquote(x).strip()
+            if x.startswith("//"):
+                x = "https:" + x
+            if re.match("(?i)^https?://", x):
+                try:
+                    dest = parse(x)[1]
+                except ValueError:
+                    warn.append("An embedded destination could not be parsed.")
+                    continue
+                if root(dest) != r:
+                    warn.append(
+                        "Embedded external destination "
+                        + dest
+                        + " requires review. No redirect was followed."
+                    )
+    if r == "linkedin.com" and u.path.lower().startswith(("/redir", "/safety/go")):
+        unknown.append("LinkedIn outbound link. Destination not verified.")
+    if u.query or len(value) > 80:
+        info.append("Length and tracking or query values alone add no penalty.")
     scores = {}
-    errors = []
-    for name, path, kind in [
-        ("Character n-gram", MODEL_PATH, "char_tfidf"),
-        ("Random Forest", MODEL_PATH.with_name("forest.joblib"), "numeric"),
-    ]:
+    p = None
+    detail = ""
+    if not ip:
         try:
-            artifact = joblib.load(path)
-            if artifact["kind"] != kind:
-                raise ValueError("Unexpected model type")
-            model = artifact["model"]
-            if kind == "char_tfidf":
-                row = artifact["vectorizer"].transform([canonicalize_url(normalized)])
+            p, low, high, scores, detail = predict(h)
+        except Exception:
+            from legacy import compare
+
+            scores = compare(h)
+            if scores:
+                info.append(
+                    "Ensemble unavailable. Legacy hostname scores are for comparison only. Rules determine the verdict."
+                )
+                if not known:
+                    unknown.append(
+                        "The domain is unrecognized and the ensemble is offline."
+                    )
             else:
-                row = pd.DataFrame([features], columns=FEATURE_NAMES)
-            scores[name] = float(model.predict_proba(row)[0, list(model.classes_).index(1)] * 100)
-        except Exception as exc:
-            errors.append(f"{name} unavailable ({type(exc).__name__}). Check {path.name} and dependencies.")
-
-    points = sum((20 if features[k] else 0) for k in ("has_ip", "has_at", "has_punycode", "has_shortener"))
-    points += min(20, max(0, features["url_length"] - 60) // 2)
-    points += min(15, features["count_subdomains"] * 5)
-    points += 15 if features["has_suspicious_word"] else 0
-    points += 10 if features["has_double_slash_path"] else 0
-    risk = float(min(100, points))
-
-    scores["Rules baseline"] = risk
-    mode = next(iter(scores))
-    risk = scores[mode]
-    def classify(risk):
-        return "Phishing" if risk >= 70 else ("Suspicious" if risk >= 40 else "Likely safe")
-    return {"error": None, "url": normalized, "risk": risk, "label": classify(risk),
-            "reasons": reasons, "mode": mode, "errors": errors,
-            "comparison": [(key, score, classify(score)) for key, score in scores.items()]}
+                unknown.append("ML unavailable. Only address checks ran.")
+    if p is not None:
+        if p >= high:
+            warn.append(
+                f"Combined hostname score {p:.1%} reaches the validation alert threshold {high:.1%}. This alone cannot confirm phishing."
+            )
+        elif p > low:
+            info.append(
+                f"Hostname score {p:.1%} is in the uncertain band ({low:.1%} to {high:.1%})."
+            )
+        else:
+            info.append(
+                f"Hostname score {p:.1%} falls in the lower band (up to {low:.1%})."
+            )
+    rep = "Not checked"
+    hit = False
+    if online and not ip and psl(h).suffix and u.username is None:
+        rep, hit = reputation(
+            f"{u.scheme}://{h}" + (f":{u.port}" if u.port else "") + "/"
+        )
+        if "unavailable" in rep:
+            unknown.append(rep + ". No reputation verdict.")
+    if vt and not ip and psl(h).suffix and u.username is None:
+        notes, flagged = domain_report(h)
+        info.extend(notes)
+        if flagged:
+            warn.append("Vendor alerts need independent review.")
+        if "unavailable" in notes[0]:
+            unknown.append("Requested domain report unavailable.")
+    feed = BASE / "models/feed.json"
+    if feed.exists():
+        try:
+            digest = hashlib.sha256(value.strip().encode()).hexdigest()
+            data = json.loads(feed.read_text())
+            if digest in data["hashes"]:
+                hit = True
+                reasons.append(
+                    "Exact match in imported feed dated " + data["date"] + "."
+                )
+            else:
+                info.append("No exact local feed match (" + data["date"] + ").")
+        except Exception:
+            unknown.append("Local feed unavailable.")
+    if p is not None and p > low and not known and not hit and not severe:
+        info.append(
+            "This domain is outside the recognized list. The hostname evidence is insufficient for a low-risk verdict."
+        )
+    if known and not warn and not unknown and not severe and not hit:
+        info.append(
+            "Recognized domain with no strong address warnings. This reduces uncertainty about the host only."
+        )
+    if hit:
+        label = "Threat listed"
+        reasons.append(rep if "flagged" in rep else "Local reputation alert.")
+    elif severe:
+        label = "High risk"
+    elif len(warn) > 1:
+        label = "Suspicious"
+    elif unknown:
+        label = "Unable to verify"
+    elif warn or (p is not None and p > low and not known):
+        label = "Caution"
+    else:
+        label = "Low risk"
+    action = {
+        "Low risk": "No strong address warnings. Verify the page before sharing information.",
+        "Caution": "Confirm the address through the official site before signing in.",
+        "Unable to verify": "Use an official bookmark. Do not rely on this incomplete check.",
+    }.get(
+        label,
+        "Avoid entering credentials. Open the service independently and report unexpected links.",
+    )
+    return dict(
+        error=None,
+        domain=r,
+        host=h,
+        label=label,
+        score=p,
+        scores=scores,
+        terms=detail,
+        reasons=list(dict.fromkeys(reasons + severe + warn + unknown + info)),
+        action=action,
+        reputation=rep,
+    )

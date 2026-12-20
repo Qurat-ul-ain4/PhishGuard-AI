@@ -1,65 +1,25 @@
-"""Extract simple, explainable lexical features without visiting the URL."""
-from __future__ import annotations
+import re, tldextract
+from functools import lru_cache
 
-import ipaddress
-import re
-from urllib.parse import urlparse
-
-FEATURE_NAMES = [
-    "url_length", "hostname_length", "path_length", "count_dots", "count_hyphens",
-    "count_at", "count_question", "count_equal", "count_digits", "count_percent",
-    "count_subdomains", "has_ip", "has_at", "has_punycode",
-    "has_shortener", "has_suspicious_word", "has_double_slash_path",
-]
-SUSPICIOUS_WORDS = ("login", "verify", "account", "secure", "update", "password", "signin", "confirm", "wallet")
-SHORTENERS = {"bit.ly", "tinyurl.com", "t.co", "is.gd", "cutt.ly", "ow.ly", "rb.gy"}
+psl = tldextract.TLDExtract(
+    suffix_list_urls=(), include_psl_private_domains=True, cache_dir=None
+)
 
 
-def normalize_url(value: str) -> str:
-    value = str(value).strip()
-    if value and not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", value):
-        value = "http://" + value
-    return value
+@lru_cache(4096)
+def root(h):
+    return psl(h).top_domain_under_public_suffix or h
 
 
-def canonicalize_url(value: str) -> str:
-    """Remove scheme and a leading www so collection-format quirks are not model signals."""
-    url = normalize_url(value)
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower()
-    if host.startswith("www."):
-        host = host[4:]
-    port = f":{parsed.port}" if parsed.port else ""
-    path = parsed.path or ""
-    query = f"?{parsed.query}" if parsed.query else ""
-    fragment = f"#{parsed.fragment}" if parsed.fragment else ""
-    return f"{host}{port}{path}{query}{fragment}"
-
-
-def extract_features(value: str) -> dict[str, int]:
-    url = normalize_url(value)
-    parsed = urlparse(url)
-    host = (parsed.hostname or "").lower().strip(".")
-    if host.startswith("www."):
-        host = host[4:]
-    try:
-        ipaddress.ip_address(host)
-        has_ip = 1
-    except ValueError:
-        has_ip = 0
-    labels = host.split(".") if host else []
-    path = parsed.path or ""
-    lexical_url = canonicalize_url(url)
-    lower = lexical_url.lower()
-    return {
-        "url_length": len(lexical_url), "hostname_length": len(host), "path_length": len(path),
-        "count_dots": lexical_url.count("."), "count_hyphens": lexical_url.count("-"),
-        "count_at": lexical_url.count("@"), "count_question": lexical_url.count("?"),
-        "count_equal": lexical_url.count("="), "count_digits": sum(c.isdigit() for c in lexical_url),
-        "count_percent": lexical_url.count("%"), "count_subdomains": max(0, len(labels) - 2),
-        "has_ip": has_ip,
-        "has_at": int("@" in lexical_url), "has_punycode": int("xn--" in host),
-        "has_shortener": int(host in SHORTENERS),
-        "has_suspicious_word": int(any(word in lower for word in SUSPICIOUS_WORDS)),
-        "has_double_slash_path": int("//" in path),
-    }
+def features(h):
+    r = root(h)
+    return [
+        len(r),
+        r.count("-"),
+        sum(c.isdigit() for c in r),
+        len(set(r)),
+        h.count(".") - r.count("."),
+        int("xn--" in h),
+        int(bool(re.search(r"login|secure|verify|password|wallet", h))),
+        len(h),
+    ]
