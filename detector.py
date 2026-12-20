@@ -83,8 +83,28 @@ def reputation(origin):
             return "No Google Safe Browsing match for origin only", False
     except requests.Timeout:
         return "Google Safe Browsing unavailable (timeout)", False
-    except requests.RequestException:
-        return "Google Safe Browsing unavailable (connection error)", False
+    except requests.exceptions.JSONDecodeError:
+        return "Google Safe Browsing unavailable (invalid JSON)", False
+    except requests.RequestException as exc:
+        reason = str(exc).lower()
+        category = next(
+            (
+                tag
+                for token, tag in [
+                    ("name resolution", "DNS lookup failed"),
+                    ("name or service", "DNS lookup failed"),
+                    ("network is unreachable", "network unavailable"),
+                    ("certificate verify failed", "TLS verification failed"),
+                    ("connection reset", "connection reset"),
+                    ("remote end closed", "remote disconnect"),
+                    ("refused", "connection refused"),
+                    ("proxy", "proxy error"),
+                ]
+                if token in reason
+            ),
+            type(exc).__name__,
+        )
+        return f"Google Safe Browsing unavailable ({category})", False
     except ValueError:
         pass
     return "Google Safe Browsing unavailable (unexpected response)", False
