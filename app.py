@@ -1,7 +1,7 @@
 import streamlit as st
 from time import monotonic
 from collections import Counter
-from detector import analyze_url
+from detector import analyze_url, load
 from database import record
 from extras import pdf, decode
 
@@ -96,7 +96,7 @@ for i, r in enumerate(s.results):
         st.caption(
             "Reputation · "
             + r["reputation"]
-            + "   |   Page content, certificate and final redirects unchecked."
+            + "   |   Live page, TLS and final redirects unchecked."
         )
         if r["scores"]:
             with st.expander("Compare model scores", expanded=mode == "Single URL"):
@@ -112,6 +112,28 @@ for i, r in enumerate(s.results):
                 st.caption(
                     "The score estimates hostname patterns. Rules can override it. Low risk is never a safety guarantee."
                 )
+                if r["score"] is not None:
+                    blend = load()[2]
+                    import math
+
+                    def without(weight, score):
+                        odds = float(blend.intercept_[0]) + sum(
+                            float(w) * v
+                            for w, v in zip(blend.coef_[0], r["scores"].values())
+                        )
+                        return 1 / (
+                            1 + math.exp(-(odds + float(weight) * (0.5 - score)))
+                        )
+
+                    changes = {
+                        name: 100 * (r["score"] - without(w, v))
+                        for w, (name, v) in zip(blend.coef_[0], r["scores"].items())
+                    }
+                    top = max(changes, key=lambda k: abs(changes[k]))
+                    direction = "higher" if changes[top] >= 0 else "lower"
+                    st.caption(
+                        f"{top} had the largest effect. The combined score is {abs(changes[top]):.1f} percentage points {direction} than if that model alone scored 50%. This explains the score, while the address checks above explain the verdict."
+                    )
                 if r["terms"]:
                     st.text(
                         "Strongest n-gram contributions to the linear model (signed log odds) · "

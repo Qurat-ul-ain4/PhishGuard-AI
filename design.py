@@ -2,10 +2,17 @@
 
 import streamlit as st
 import os
+import base64
 from html import escape
 
 
 def header():
+    shield = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" aria-hidden="true" fill="none">
+<g stroke="#71f5e2" opacity=".3"><circle cx="160" cy="110" r="106" stroke-dasharray="2 6"/><circle cx="160" cy="110" r="89"/><circle cx="160" cy="110" r="77" stroke-dasharray="25 7"/><path d="M0 74H42L78 110H115M320 60H272L222 110H205M35 170H87L133 124M224 136L252 164H317"/></g>
+<g fill="#66e7d9"><circle cx="42" cy="74" r="4"/><circle cx="87" cy="170" r="4"/><circle cx="272" cy="60" r="4"/><circle cx="252" cy="164" r="4"/></g>
+<path d="M160 42L216 65V105Q216 148 160 180Q104 148 104 105V65Z" fill="#123d53" stroke="#63f4d6" stroke-width="3"/>
+<path d="M160 52L207 71V105Q207 143 160 169Z" fill="#28acaa" opacity=".26"/>
+<path d="M136 108L153 125L187 89" stroke="#76ffda" stroke-linecap="round" stroke-linejoin="round" stroke-width="9"/></svg>"""
     st.html("""
 <style>
 [data-testid="stMainBlockContainer"]{max-width:1040px;padding-top:4.2rem;padding-bottom:3rem}
@@ -21,22 +28,17 @@ def header():
 .pg-hero .eyebrow,.pg-host small{font-weight:700;letter-spacing:2px;font-size:11px}
 .pg-hero .eyebrow,.pg-hero span{color:#70f1d3}
 .pg-hero .sub{font-size:16px;color:#d0e7f3;max-width:460px}
-.pg-hero svg{position:absolute;width:320px;height:220px;right:1%;top:50%;transform:translateY(-50%)}
+.pg-hero img{position:absolute;width:320px;height:220px;right:1%;top:50%;transform:translateY(-50%)}
 .pg-host{line-height:1.3;overflow-wrap:anywhere;padding:4px 0}
 .pg-host strong{display:block;font-size:23px;letter-spacing:-.5px;margin-top:6px}
 .pg-host small{opacity:.8}
-@media(max-width:740px){.pg-hero svg{opacity:.18;right:-86px}.pg-hero{padding:24px}.pg-hero .sub{max-width:90%}}
+@media(max-width:740px){.pg-hero img{opacity:.18;right:-86px}.pg-hero{padding:24px}.pg-hero .sub{max-width:90%}}
 </style>
 <div class="pg-hero"><div class="copy"><div class="eyebrow">LINK SECURITY &nbsp; / &nbsp; 2.1</div>
 <div class="brand">PhishGuard <span>AI</span></div>
 <div class="sub">Check a link before you open it. See the destination host and what deserves a closer look.</div></div>
-<svg viewBox="0 0 320 220" aria-hidden="true" fill="none">
-<g stroke="#71f5e2" opacity=".3"><circle cx="160" cy="110" r="106" stroke-dasharray="2 6"/><circle cx="160" cy="110" r="89"/><circle cx="160" cy="110" r="77" stroke-dasharray="25 7"/><path d="M0 74H42L78 110H115M320 60H272L222 110H205M35 170H87L133 124M224 136L252 164H317"/></g>
-<g fill="#66e7d9"><circle cx="42" cy="74" r="4"/><circle cx="87" cy="170" r="4"/><circle cx="272" cy="60" r="4"/><circle cx="252" cy="164" r="4"/></g>
-<path d="M160 42L216 65V105Q216 148 160 180Q104 148 104 105V65Z" fill="#123d53" stroke="#63f4d6" stroke-width="3"/>
-<path d="M160 52L207 71V105Q207 143 160 169Z" fill="#28acaa" opacity=".26"/>
-<path d="M136 108L153 125L187 89" stroke="#76ffda" stroke-linecap="round" stroke-linejoin="round" stroke-width="9"/></svg></div>
-""")
+<img alt="" src="data:image/svg+xml;base64,SHIELD_DATA" /></div>
+""".replace("SHIELD_DATA", base64.b64encode(shield.encode()).decode()))
 
 
 def services():
