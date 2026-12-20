@@ -279,3 +279,18 @@ def test_google_lookup(payload, label):
         assert post.call_args.kwargs["json"]["threatInfo"]["threatEntries"] == [
             {"url": "https://linkedin.com/"}
         ]
+
+
+@pytest.mark.skipif(not FULL, reason="requires the released model")
+def test_release_metrics_and_features():
+    import json
+    from detector import load
+    from feature_extraction import lexical
+
+    report = json.loads(Path("metrics.json").read_text())
+    _, models, _, low, high = load()
+    assert report["low"] == low and report["high"] == high
+    assert all(m.n_features_in_ == len(lexical("linkedin.com")) for m in models[1:])
+    (tn, fp), (fn, tp) = report["ensemble"]["matrix"]
+    assert tn + fp == 20156 and fn + tp == 13274
+    assert tn + tp > 28026 and tp > 8070 and fp / (tn + fp) < 0.011
