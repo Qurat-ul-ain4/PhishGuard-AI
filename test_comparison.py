@@ -229,3 +229,24 @@ def test_feed(tmp_path):
 )
 def test_review(url):
     assert analyze_url(url)["label"] != "Low risk"
+
+
+@pytest.mark.parametrize(
+    "body,expected",
+    [
+        ({}, "Low risk"),
+        ({"threats": []}, "Low risk"),
+        ({"error": "unexpected"}, "Unable to verify"),
+        ({"threats": 42}, "Unable to verify"),
+    ],
+)
+def test_google_empty_and_invalid(body, expected):
+    with patch.dict("os.environ", {"SAFE_BROWSING_KEY": "test"}), patch(
+        "detector.requests.get"
+    ) as get:
+        get.return_value.status_code = 200
+        get.return_value.json.return_value = body
+        assert (
+            analyze_url("https://www.linkedin.com/in/sample-student", True)["label"]
+            == expected
+        )

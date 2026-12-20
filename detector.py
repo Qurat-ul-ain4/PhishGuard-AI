@@ -67,18 +67,27 @@ def reputation(origin):
             "https://safebrowsing.googleapis.com/v5/urls:search",
             params={"urls": origin},
             headers={"X-Goog-Api-Key": key},
-            timeout=4,
+            timeout=(4, 8),
             allow_redirects=False,
         )
-        if res.status_code == 200:
-            body = res.json()
-            if isinstance(body, dict) and "cacheDuration" in body:
-                if body.get("threats"):
-                    return "Google Safe Browsing flagged this origin", True
-                return "No Google Safe Browsing match for origin only", False
-    except (requests.RequestException, ValueError):
+        if res.status_code != 200:
+            return f"Google Safe Browsing unavailable (HTTP {res.status_code})", False
+        body = res.json()
+        if (
+            isinstance(body, dict)
+            and set(body) <= {"cacheDuration", "threats"}
+            and isinstance(body.get("threats", []), list)
+        ):
+            if body.get("threats"):
+                return "Google Safe Browsing flagged this origin", True
+            return "No Google Safe Browsing match for origin only", False
+    except requests.Timeout:
+        return "Google Safe Browsing unavailable (timeout)", False
+    except requests.RequestException:
+        return "Google Safe Browsing unavailable (connection error)", False
+    except ValueError:
         pass
-    return "Google Safe Browsing unavailable", False
+    return "Google Safe Browsing unavailable (unexpected response)", False
 
 
 def parse(value):
@@ -120,8 +129,8 @@ def analyze_url(value, online=False, vt=False):
     except ValueError:
         ip = None
     known = r in KNOWN
-    if known:
-        info.append("Recognized domain boundary. Individual pages can still be unsafe.")
+    if "://" not in value.split("?")[0]:
+        info.append("No scheme provided. HTTPS was assumed, not tested.")
     if h == "enrollment.aiou.edu.pk":
         info.append("This hostname matches the AIOU student CMS guide.")
     if r == "linkedin.com" and u.path.startswith(
@@ -251,7 +260,7 @@ def analyze_url(value, online=False, vt=False):
             info.append(
                 f"Hostname score {p:.1%} falls in the lower band (up to {low:.1%})."
             )
-    rep = "Not checked"
+    rep = "Google origin check skipped" if online else "Google origin check off"
     hit = False
     if online and not ip and psl(h).suffix and u.username is None:
         rep, hit = reputation(
@@ -259,6 +268,10 @@ def analyze_url(value, online=False, vt=False):
         )
         if "unavailable" in rep:
             unknown.append(rep + ". No reputation verdict.")
+    if vt and (ip or not psl(h).suffix or u.username is not None):
+        info.append(
+            "VirusTotal skipped because the address has no eligible public hostname."
+        )
     if vt and not ip and psl(h).suffix and u.username is None:
         notes, flagged = domain_report(h)
         info.extend(notes)
