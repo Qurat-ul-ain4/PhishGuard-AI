@@ -250,3 +250,32 @@ def test_google_empty_and_invalid(body, expected):
             analyze_url("https://www.linkedin.com/in/sample-student", True)["label"]
             == expected
         )
+
+
+@pytest.mark.parametrize(
+    "payload,label",
+    [
+        ({}, "Low risk"),
+        ({"matches": [{}]}, "Threat listed"),
+        ({"error": 1}, "Unable to verify"),
+    ],
+)
+def test_google_lookup(payload, label):
+    import requests
+
+    with patch.dict("os.environ", {"SAFE_BROWSING_KEY": "test"}), patch(
+        "detector.requests.get"
+    ) as get, patch("detector.requests.post") as post:
+        get.return_value.status_code = 200
+        get.return_value.json.side_effect = requests.exceptions.JSONDecodeError(
+            "invalid", "", 0
+        )
+        post.return_value.status_code = 200
+        post.return_value.json.return_value = payload
+        assert (
+            analyze_url("https://linkedin.com/in/a?token=private", True)["label"]
+            == label
+        )
+        assert post.call_args.kwargs["json"]["threatInfo"]["threatEntries"] == [
+            {"url": "https://linkedin.com/"}
+        ]

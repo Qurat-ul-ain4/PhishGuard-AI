@@ -66,13 +66,59 @@ def reputation(origin):
         res = requests.get(
             "https://safebrowsing.googleapis.com/v5/urls:search",
             params={"urls": origin},
-            headers={"X-Goog-Api-Key": key},
+            headers={"X-Goog-Api-Key": key, "Accept": "application/json"},
             timeout=(4, 8),
             allow_redirects=False,
         )
         if res.status_code != 200:
             return f"Google Safe Browsing unavailable (HTTP {res.status_code})", False
-        body = res.json()
+        try:
+            body = res.json()
+        except requests.exceptions.JSONDecodeError:
+            # Same provider and same origin only. Never infer a clean result from a parse failure.
+            alt = requests.post(
+                "https://safebrowsing.googleapis.com/v4/threatMatches:find",
+                headers={"X-Goog-Api-Key": key, "Accept": "application/json"},
+                json={
+                    "client": {"clientId": "phishguard-ai", "clientVersion": "2.1"},
+                    "threatInfo": {
+                        "threatTypes": [
+                            "MALWARE",
+                            "SOCIAL_ENGINEERING",
+                            "UNWANTED_SOFTWARE",
+                        ],
+                        "platformTypes": [
+                            "ANY_PLATFORM",
+                            "WINDOWS",
+                            "ANDROID",
+                            "LINUX",
+                            "OSX",
+                        ],
+                        "threatEntryTypes": ["URL"],
+                        "threatEntries": [{"url": origin}],
+                    },
+                },
+                timeout=(4, 8),
+                allow_redirects=False,
+            )
+            if alt.status_code != 200:
+                return (
+                    f"Google Safe Browsing unavailable (lookup HTTP {alt.status_code})",
+                    False,
+                )
+            parsed = alt.json()
+            if (
+                isinstance(parsed, dict)
+                and set(parsed) <= {"matches"}
+                and isinstance(parsed.get("matches", []), list)
+            ):
+                if parsed.get("matches"):
+                    return "Google Safe Browsing flagged this origin", True
+                return (
+                    "No Google Safe Browsing match for origin only (Lookup API)",
+                    False,
+                )
+            return "Google Safe Browsing unavailable (invalid lookup response)", False
         if (
             isinstance(body, dict)
             and set(body) <= {"cacheDuration", "threats"}
