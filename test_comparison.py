@@ -31,7 +31,7 @@ def test_dashboard():
     app.text_area[0].set_value(
         "enrollment.aiou.edu.pk\nhttps://linkedin.com.example.org"
     )
-    app.checkbox[2].check()
+    app.checkbox[0].check()
     app.button[0].click().run()
     assert (
         not app.exception

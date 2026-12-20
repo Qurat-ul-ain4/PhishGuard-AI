@@ -6,14 +6,19 @@ from database import record
 from extras import pdf, decode
 
 st.set_page_config(page_title="PhishGuard AI", page_icon="🛡️", layout="wide")
-st.title("PhishGuard AI")
-st.caption(
-    "URL review  /  v2     •     No pages opened     •     No links stored on disk"
-)
+from design import header, host_card, services
+import os
+
+header()
 s = st.session_state
 for k in ("history", "results", "times", "feedback"):
     s.setdefault(k, [])
-mode = st.radio("Input", ["Single URL", "Bulk", "QR image"], horizontal=True)
+mode = st.radio(
+    "Input",
+    ["Single URL", "Bulk", "QR image"],
+    horizontal=True,
+    label_visibility="collapsed",
+)
 if s.get("lastmode") != mode:
     s.results = []
     s.lastmode = mode
@@ -28,16 +33,24 @@ with st.form("scan", clear_on_submit=True):
         img = st.file_uploader(
             "One QR code · JPEG or PNG · up to 4 MB", type=["png", "jpg", "jpeg"]
         )
-    online = st.checkbox(
-        "Share origin only (scheme, host, port) with Google Safe Browsing",
-        disabled=mode != "Single URL",
+    st.caption(
+        "The scanner never opens your link. Remove passwords, private tokens and personal details before scanning."
     )
-    vt = st.checkbox(
-        "Share hostname with VirusTotal for a passive domain report",
-        disabled=mode != "Single URL",
-    )
-    keep = st.checkbox("Keep domain and verdict in this session (last 25)")
-    submit = st.form_submit_button("Analyze", type="primary")
+    with st.expander("Privacy & optional checks"):
+        if mode == "Single URL":
+            services()
+            online = st.checkbox(
+                "Send origin only to Google Safe Browsing",
+                disabled=not os.getenv("SAFE_BROWSING_KEY"),
+            )
+            vt = st.checkbox(
+                "Send hostname only to VirusTotal", disabled=not os.getenv("VT_API_KEY")
+            )
+        else:
+            online = vt = False
+            st.caption("Bulk and QR scans use local checks only.")
+        keep = st.checkbox("Keep domain and verdict in this session (last 25)")
+    submit = st.form_submit_button("Analyze", type="primary", use_container_width=True)
 if submit:
     s.results = []
     try:
@@ -69,8 +82,7 @@ for i, r in enumerate(s.results):
         st.error(f"Input {i+1} · " + r["error"])
         continue
     with st.container(border=True):
-        st.caption(f"RESULT {i+1}  /  ADDRESS CHECK")
-        st.text(r["host"])
+        host_card(i, r)
         label = r["label"]
         color = (
             st.success
@@ -87,23 +99,24 @@ for i, r in enumerate(s.results):
             + "   |   Page content, certificate and final redirects unchecked."
         )
         if r["scores"]:
-            st.write("**Hostname model comparison**")
-            for col, (k, v) in zip(st.columns(3), r["scores"].items()):
-                col.metric(k, f"{v:.1%}")
-            if r["score"] is not None:
-                st.progress(
-                    r["score"], text=f"Combined hostname score · {r['score']:.1%}"
+            with st.expander("Compare model scores", expanded=mode == "Single URL"):
+                st.write("**Hostname model comparison**")
+                for col, (k, v) in zip(st.columns(3), r["scores"].items()):
+                    col.metric(k, f"{v:.1%}")
+                if r["score"] is not None:
+                    st.progress(
+                        r["score"], text=f"Combined hostname score · {r['score']:.1%}"
+                    )
+                else:
+                    st.warning("Legacy comparison only. Ensemble offline.")
+                st.caption(
+                    "The score estimates hostname patterns. Rules can override it. Low risk is never a safety guarantee."
                 )
-            else:
-                st.warning("Legacy comparison only. Ensemble offline.")
-            st.caption(
-                "The score estimates hostname patterns. Rules can override it. Low risk is never a safety guarantee."
-            )
-            if r["terms"]:
-                st.text(
-                    "Strongest n-gram contributions to the linear model (signed log odds) · "
-                    + r["terms"]
-                )
+                if r["terms"]:
+                    st.text(
+                        "Strongest n-gram contributions to the linear model (signed log odds) · "
+                        + r["terms"]
+                    )
         else:
             st.warning("Rules only · ML scores unavailable")
         if mode == "Single URL":
@@ -156,8 +169,13 @@ if s.feedback:
     st.download_button(
         "Export feedback", json.dumps(s.feedback), "feedback.json", "application/json"
     )
-if st.button("Clear results, history and feedback"):
+if (s.results or s.history or s.feedback) and st.button(
+    "Clear results, history and feedback"
+):
     s.history = []
     s.feedback = []
     s.results = []
     st.rerun()
+
+if not s.results:
+    st.caption("Three hostname models  ·  Domain checks  ·  Downloadable PDF reports")
