@@ -28,7 +28,10 @@ def _valid_url(value: str) -> tuple[str, str | None]:
 
 
 def analyze_url(value: str) -> dict:
-    normalized, error = _valid_url(value)
+    try:
+        normalized, error = _valid_url(value)
+    except ValueError:
+        return {"error": "Invalid URL."}
     if error:
         return {"error": error}
     features = extract_features(normalized)
@@ -43,26 +46,38 @@ def analyze_url(value: str) -> dict:
     if features["has_double_slash_path"]: reasons.append("The URL path contains repeated slashes.")
     if features["count_hyphens"] >= 4: reasons.append("The URL contains an unusually high number of hyphens.")
 
-    if MODEL_PATH.exists():
-        artifact = joblib.load(MODEL_PATH)
-        model = artifact["model"]
-        if artifact.get("kind") == "char_tfidf":
-            row = artifact["vectorizer"].transform([canonicalize_url(normalized)])
-            mode = "Character n-gram ML model"
-        else:
-            row = pd.DataFrame([[features[name] for name in FEATURE_NAMES]], columns=FEATURE_NAMES)
-            mode = "Random Forest" if artifact.get("kind") == "numeric" else "Trained Random Forest (legacy model)"
-        probabilities = model.predict_proba(row)[0]
-        classes = list(model.classes_)
-        positive_index = classes.index(1) if 1 in classes else int(probabilities.argmax())
-        risk = float(probabilities[positive_index] * 100)
-    else:
-        points = sum((20 if features[k] else 0) for k in ("has_ip", "has_at", "has_punycode", "has_shortener"))
-        points += min(20, max(0, features["url_length"] - 60) // 2)
-        points += min(15, features["count_subdomains"] * 5)
-        points += 15 if features["has_suspicious_word"] else 0
-        points += 10 if features["has_double_slash_path"] else 0
-        risk = float(min(100, points))
-        mode = "Explainable baseline (train model to enable ML mode)"
-    label = "Phishing" if risk >= 70 else ("Suspicious" if risk >= 40 else "Likely safe")
-    return {"error": None, "url": normalized, "risk": risk, "label": label, "reasons": reasons, "mode": mode}
+
+    scores = {}
+    errors = []
+    for name, path, kind in [
+        ("Character n-gram", MODEL_PATH, "char_tfidf"),
+        ("Random Forest", MODEL_PATH.with_name("forest.joblib"), "numeric"),
+    ]:
+        try:
+            artifact = joblib.load(path)
+            if artifact["kind"] != kind:
+                raise ValueError("Unexpected model type")
+            model = artifact["model"]
+            if kind == "char_tfidf":
+                row = artifact["vectorizer"].transform([canonicalize_url(normalized)])
+            else:
+                row = pd.DataFrame([features], columns=FEATURE_NAMES)
+            scores[name] = float(model.predict_proba(row)[0, list(model.classes_).index(1)] * 100)
+        except Exception as exc:
+            errors.append(f"{name} unavailable ({type(exc).__name__}). Check {path.name} and dependencies.")
+
+    points = sum((20 if features[k] else 0) for k in ("has_ip", "has_at", "has_punycode", "has_shortener"))
+    points += min(20, max(0, features["url_length"] - 60) // 2)
+    points += min(15, features["count_subdomains"] * 5)
+    points += 15 if features["has_suspicious_word"] else 0
+    points += 10 if features["has_double_slash_path"] else 0
+    risk = float(min(100, points))
+
+    scores["Rules baseline"] = risk
+    mode = next(iter(scores))
+    risk = scores[mode]
+    def classify(risk):
+        return "Phishing" if risk >= 70 else ("Suspicious" if risk >= 40 else "Likely safe")
+    return {"error": None, "url": normalized, "risk": risk, "label": classify(risk),
+            "reasons": reasons, "mode": mode, "errors": errors,
+            "comparison": [(key, score, classify(score)) for key, score in scores.items()]}

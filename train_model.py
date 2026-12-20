@@ -1,4 +1,4 @@
-"""Train/evaluate a Random Forest from a CSV with columns URL and Label (0=safe, 1=phishing)."""
+"""Train/evaluate both URL classifiers from a CSV with columns URL and Label (0=safe, 1=phishing)."""
 from __future__ import annotations
 
 import argparse
@@ -65,14 +65,12 @@ def main():
             "confusion_matrix": confusion_matrix(y_test, predicted, labels=[0, 1]).tolist(),
         }
 
-    candidates = []
-    forest = RandomForestClassifier(n_estimators=300, class_weight="balanced", random_state=42, n_jobs=-1)
+    (Path(__file__).parent / "models").mkdir(exist_ok=True)
+    forest = RandomForestClassifier(n_estimators=64, max_depth=12, min_samples_leaf=5, class_weight="balanced", random_state=42, n_jobs=-1)
     forest.fit(X_train, y_train)
     forest_metrics = evaluate("random_forest", forest.predict(X_test))
     print(f"Random Forest: {forest_metrics}")
-    candidates.append((forest_metrics["f1"], {"kind": "numeric", "model": forest,
-                        "features": FEATURE_NAMES, "metrics": forest_metrics}))
-
+    joblib.dump({"kind":"numeric", "model":forest, "features":FEATURE_NAMES, "metrics":forest_metrics}, Path(__file__).parent / "models" / "forest.joblib", compress=3)
     # Character n-grams learn URL spellings and patterns instead of relying only
     # on a few coarse counts such as HTTPS, length, and digit totals.
     urls = data[args.url_column].map(canonicalize_url).reset_index(drop=True)
@@ -87,16 +85,15 @@ def main():
     char_model.fit(X_char_train, y_train)
     char_metrics = evaluate("char_tfidf", char_model.predict(X_char_test))
     print(f"Character n-gram model: {char_metrics}")
-    candidates.append((char_metrics["f1"], {"kind": "char_tfidf", "model": char_model,
-                        "vectorizer": vectorizer, "metrics": char_metrics}))
-
-    _, artifact = max(candidates, key=lambda item: item[0])
+    artifact = {"kind": "char_tfidf", "model": char_model,
+                "vectorizer": vectorizer, "metrics": char_metrics}
     output = Path(__file__).parent / "models" / "phishing_model.joblib"
     output.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(artifact, output)
     print(f"Saved model: {output}")
-    print(f"Selected model: {artifact['kind']} with held-out F1={artifact['metrics']['f1']}")
+    print(f"Primary model: {artifact['kind']} with held-out F1={artifact['metrics']['f1']}")
 
 
 if __name__ == "__main__":
     main()
+

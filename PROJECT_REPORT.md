@@ -33,7 +33,11 @@ The project used the [PhiUSIIL Phishing URL (Website) Dataset from UCI](https://
 
 Exact duplicate URLs are removed, then the data is split by hostname so the same hostname is kept out of either the training or test portion. This reduces a common source of overly optimistic evaluation, though it does not eliminate every dataset bias or distribution shift.
 
-## Model evaluation
+## Current deployment
+
+Each scan shows two trained models and a separate rules baseline. The character model supplies the primary result when available. The compact forest uses 64 trees, maximum depth 12 and minimum leaf size 5. On 47,514 held-out URLs, the retrained character model achieved accuracy 0.8867 and F1 0.8564. The compact forest achieved accuracy 0.8587 and F1 0.8095. These are classifier predictions at the default decision boundary, separate from the three risk bands in the UI.
+
+## Historical model evaluation (original presentation)
 
 The reported results are from the hostname-separated holdout in the user's completed Kali training run. Character n-gram model was selected by held-out F1; the numeric Random Forest was also evaluated.
 
@@ -78,3 +82,4 @@ Install dependencies and run `streamlit run app.py` as described in [README.md](
 ```bash
 python train_model.py dataset/phishing.csv --url-column URL --label-column label --phishing-label 0
 ```
+

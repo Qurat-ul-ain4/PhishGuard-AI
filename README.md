@@ -1,11 +1,11 @@
 # PhishGuard AI — URL Phishing Detection
 
-An educational URL-focused phishing detection project. It extracts URL features locally, produces an explainable baseline score, can use a trained Random Forest, and stores scan history in SQLite. The application never visits the URL.
+An educational URL-focused phishing detection project. It extracts URL features locally, produces an explainable baseline score, compares a character n-gram classifier and a Random Forest, and stores scan history in SQLite. The application never visits the URL.
 
 ## Run on Linux
 
 ```bash
-cd "Info Sec"
+cd PhishGuard-AI
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
@@ -15,17 +15,19 @@ streamlit run app.py
 
 Streamlit prints a local address (usually `http://localhost:8501`). On Windows, activate with `.venv\\Scripts\\Activate.ps1` and run the same `pip` and `streamlit` commands.
 
-## Train the ML model
+## Compare methods
 
-Place a licensed, labelled CSV at `dataset/phishing.csv`. It must have columns `URL` and `Label`, with `0` for legitimate and `1` for phishing. Then run:
+Both trained models are included. Use Python 3.11 or 3.12. Run a scan to see three scores. The character model is primary, followed by Random Forest if unavailable, then a rules baseline. Warnings identify failures. Only the primary score enters history. Scores are uncalibrated and may be wrong.
+
+## Reproduce training
+
+Use the [UCI PhiUSIIL dataset](https://archive.ics.uci.edu/dataset/967/phiusil-phishing-url-dataset) by Prasad and Chandra (2024), CC BY 4.0. Save its CSV as dataset/phishing.csv. Run:
 
 ```bash
-python train_model.py
+python train_model.py dataset/phishing.csv --url-column URL --label-column label --phishing-label 0
 ```
 
-For different column names, use `python train_model.py path/to/data.csv --url-column url --label-column label`. The script normalizes and deduplicates URLs before a stratified 80/20 split, trains a Random Forest, and reports accuracy, precision, recall, F1, and confusion matrix on the held-out split. The saved model is ignored by Git. Do not claim metrics until training has been run on a suitable dataset; keep the dataset source/license in your report.
-
-Until a model exists, the app clearly identifies results as an explainable heuristic baseline. A risk score is not a calibrated probability and neither output guarantees a link is safe or malicious.
+The split separates hostnames. Training writes models/forest.joblib and models/phishing_model.joblib. For generic URL/Label data the default phishing label is 1. Only load trusted joblib files. To check the dashboard, install pytest and run `python -m pytest -q test_comparison.py`.
 
 ## Project files
 
@@ -40,3 +42,4 @@ Until a model exists, the app clearly identifies results as an explainable heuri
 ## Security scope
 
 This MVP inspects URL text only. It does not resolve DNS, follow redirects, fetch webpages, or open submitted links, which avoids exposing the app to malicious content during analysis. Do not test by visiting suspicious URLs. Scan history stores the submitted URL locally; avoid entering private tokens or sensitive query strings.
+
