@@ -1,4 +1,4 @@
-# PhishGuard AI v2.3
+# PhishGuard AI v2.4
 Information Security · URL classification and risk explanations
 
 ## Why the detector changed
@@ -26,8 +26,14 @@ No validation threshold achieved 95% on both metrics. The high-recall candidate 
 
 ## Optional HTML classifier
 
-A separate HistGradientBoosting model was fitted to 15 supplied page attributes with 190,191 training records and 45,604 test records separated by domain. Test accuracy was 99.16% and recall 98.50% (102 false positives and 280 misses). This is a different task and split. Those numbers apply only to precomputed PhiUSIIL attributes. Differences in how the dataset was collected can inflate them. Static parsing in page_model.py approximates these fields, including stylesheet and social link counts. Raw HTML accuracy remains unmeasured. Static uploads cannot establish the source or evaluate dynamically rendered content. The app displays this experimental result separately.
+A separate HistGradientBoosting model was fitted to 15 supplied page attributes with 190,191 training records and 45,604 test records separated by domain. Test accuracy was 99.16% and recall 98.50% (102 false positives and 280 misses). This is a different task and split. Those numbers apply only to precomputed PhiUSIIL attributes. Differences in how the dataset was collected can inflate them. Static parsing in html_features.py approximates these fields, including stylesheet and social link counts. Raw HTML accuracy remains unmeasured. Static uploads cannot establish the source or evaluate dynamically rendered content. The app displays this experimental result separately.
+
+## Paired benchmark
+
+The evaluation reconstructs both models’ original holdouts. It keeps one record per hostname from the intersection and excludes any domain used to fit, calibrate or select a threshold for either model. The fixed combined score uses 70% page and 30% hostname with a threshold of 0.5. Of 6,653 hosts, the paired classifier correctly classified 4,099 legitimate and 2,531 phishing hosts. It flagged 11 legitimate hosts and missed 12 phishing hosts. Accuracy was 99.65% and recall 99.53%.
+
+These numbers describe a classifier on precomputed dataset features. They do not measure the live fetcher, access-denied pages, fallback cases, the final rule-based verdict or a new independent sample. The public scanner needs a separate prospective evaluation before claiming 95% live performance.
 
 ## Verification and limitations
 
-The regression suite includes 50 path variations across ten hosts, controlled examples of embedded destinations, an official AIOU address, synthetic portal paths, invalid inputs, privacy, offline HTML, QR, PDF, fallback, bulk scans and Streamlit session behavior. The API tests use simulated responses. No student account, live page or private link was accessed. A domain can be compromised or host user content. Live DNS and TLS verification, redirect traversal, independent time-based testing, externally audited labels and full ensemble attribution remain outside this release. See README for reproducibility, dataset licence and privacy boundaries.
+The regression suite includes 50 path variations across ten hosts, controlled examples of embedded destinations, an official AIOU address, synthetic portal paths, invalid inputs, privacy, offline HTML, QR, PDF, fallback, bulk scans and Streamlit session behavior. The API tests use simulated responses. No student account, live page or private link was accessed. A domain can be compromised or host user content. Cross-host redirects, independent time-based testing, externally audited labels and full ensemble attribution remain outside this release. See README for reproducibility, dataset licence and privacy boundaries.

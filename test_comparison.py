@@ -9,7 +9,8 @@ from extras import pdf, decode
 from database import record
 
 
-def test_dashboard():
+@patch("automatic.fetch_features", return_value={"reason": "test offline"})
+def test_dashboard(mock_fetch):
     app = AppTest.from_file("app.py", default_timeout=30).run()
     app.text_input[0].set_value("https://www.linkedin.com/in/sample-student")
     app.button[0].click().run()
@@ -306,7 +307,7 @@ def test_online_defaults_and_opt_out():
             {"data": {"attributes": {"last_analysis_stats": {"malicious": 0}}}},
         ]
         app = AppTest.from_file("app.py", default_timeout=30).run()
-        assert [c.value for c in app.checkbox] == [True, True, False]
+        assert [c.value for c in app.checkbox] == [True, True, True, False]
         app.text_input[0].set_value(
             "https://www.linkedin.com/in/sample-student?token=private"
         )
@@ -318,6 +319,7 @@ def test_online_defaults_and_opt_out():
         )
         app.checkbox[0].uncheck().run()
         app.checkbox[1].uncheck().run()
+        app.checkbox[2].uncheck().run()
         app.text_input[0].set_value("https://enrollment.aiou.edu.pk")
         app.button[0].click().run()
         assert not app.exception and get.call_count == 2

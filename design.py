@@ -34,7 +34,7 @@ def header():
 .pg-host small{opacity:.8}
 @media(max-width:740px){.pg-hero img{opacity:.18;right:-86px}.pg-hero{padding:24px}.pg-hero .sub{max-width:90%}}
 </style>
-<div class="pg-hero"><div class="copy"><div class="eyebrow">LINK SECURITY &nbsp; / &nbsp; 2.3</div>
+<div class="pg-hero"><div class="copy"><div class="eyebrow">LINK SECURITY &nbsp; / &nbsp; 2.4</div>
 <div class="brand">PhishGuard <span>AI</span></div>
 <div class="sub">Check a link before you open it. See the destination host and what deserves a closer look.</div></div>
 <img alt="" src="data:image/svg+xml;base64,SHIELD_DATA" /></div>

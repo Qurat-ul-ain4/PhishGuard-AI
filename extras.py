@@ -29,7 +29,7 @@ def pdf(r):
         r["reputation"],
         r["action"],
         *[f"{k}   {v:.1%}" for k, v in r["scores"].items()],
-        "Hostname scores are estimates. No page was opened.",
+        "Scores are estimates. No scripts were executed.",
     ]:
         for t in textwrap.wrap(line, 64):
             if y < 50:

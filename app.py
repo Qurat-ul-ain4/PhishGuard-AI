@@ -4,6 +4,7 @@ from collections import Counter
 from detector import analyze_url, load
 from database import record
 from extras import pdf, decode
+from automatic import review
 
 st.set_page_config(page_title="PhishGuard AI", page_icon="🛡️", layout="wide")
 from design import header, host_card, services
@@ -40,13 +41,20 @@ def provider(name, key, setting):
     )
 
 
-online = vt = False
+online = vt = auto = False
 if mode == "Single URL":
     st.caption(
-        "Online checks are on by default. Switch both off for private domains. Paths, query strings and fragments stay out of provider requests."
+        "Analyze requests public HTTPS pages from the destination, including the path. Google and VirusTotal receive no path or query. Turn all three off for local checks. Never paste private links."
     )
     with st.expander("Privacy & optional checks", expanded=True):
         services()
+        auto = st.checkbox(
+            "Analyze public HTML automatically",
+            value=s.get("use_html", True),
+            key="widget_use_html",
+            on_change=remember,
+            args=("use_html",),
+        )
         online = provider(
             "Send origin only to Google Safe Browsing",
             "SAFE_BROWSING_KEY",
@@ -58,7 +66,11 @@ if mode == "Single URL":
         + (
             ", ".join(
                 n
-                for n, b in [("Google Safe Browsing", online), ("VirusTotal", vt)]
+                for n, b in [
+                    ("HTML", auto),
+                    ("Google Safe Browsing", online),
+                    ("VirusTotal", vt),
+                ]
                 if b
             )
             or "Local only"
@@ -77,9 +89,7 @@ with st.form("scan", clear_on_submit=True):
         img = st.file_uploader(
             "One QR code · JPEG or PNG · up to 4 MB", type=["png", "jpg", "jpeg"]
         )
-    st.caption(
-        "The scanner never opens your link. Remove passwords, private tokens and personal details before scanning."
-    )
+    st.caption("Remove passwords, private tokens and personal details before scanning.")
     keep = st.checkbox("Keep domain and verdict in this session (last 25)")
     submit = st.form_submit_button("Analyze", type="primary", use_container_width=True)
 if submit:
@@ -105,6 +115,9 @@ if submit:
             r = analyze_url(
                 url, online and mode == "Single URL", vt and mode == "Single URL"
             )
+            if auto and mode == "Single URL" and not r["error"]:
+                with st.spinner("Checking static HTML…"):
+                    review(url, r)
             s.results.append(r)
             if keep and not r["error"]:
                 record(s.history, r)
@@ -121,13 +134,21 @@ for i, r in enumerate(s.results):
             else st.error if label in ("High risk", "Threat listed") else st.warning
         )
         color(label + " — " + r["action"])
+        if "combined" in r:
+            st.progress(
+                r["combined"], text=f"Hostname + HTML score · {r['combined']:.1%}"
+            )
+            st.caption(
+                "An estimate from static HTML and hostname patterns. Reputation and safety rules can override it."
+            )
         st.subheader("Why this result?")
         for reason in r["reasons"]:
             st.text("• " + reason)
         st.caption(
             "Reputation · "
             + r["reputation"]
-            + "   |   Live page, TLS and final redirects unchecked."
+            + "   |   "
+            + r.get("html_status", "Automatic HTML scan off.")
         )
         if r["scores"]:
             with st.expander("Compare model scores", expanded=mode == "Single URL"):
@@ -136,7 +157,7 @@ for i, r in enumerate(s.results):
                     col.metric(k, f"{v:.1%}")
                 if r["score"] is not None:
                     st.progress(
-                        r["score"], text=f"Combined hostname score · {r['score']:.1%}"
+                        r["score"], text=f"Hostname ensemble score · {r['score']:.1%}"
                     )
                 else:
                     st.warning("Legacy comparison only. Ensemble offline.")
@@ -163,7 +184,7 @@ for i, r in enumerate(s.results):
                     top = max(changes, key=lambda k: abs(changes[k]))
                     direction = "higher" if changes[top] >= 0 else "lower"
                     st.caption(
-                        f"{top} had the largest effect. The combined score is {abs(changes[top]):.1f} percentage points {direction} than if that model alone scored 50%. This explains the score, while the address checks above explain the verdict."
+                        f"{top} had the largest effect. The hostname score is {abs(changes[top]):.1f} percentage points {direction} than if that model alone scored 50%. This explains the score, while the address checks above explain the verdict."
                     )
                 if r["terms"]:
                     st.text(
