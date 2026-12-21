@@ -18,6 +18,12 @@ def domain_report(host):
             timeout=4,
             allow_redirects=False,
         )
+        if res.status_code == 429:
+            return ["VirusTotal unavailable. API limit reached. Retry later."], False
+        if res.status_code == 404:
+            return [
+                "VirusTotal has no report for this hostname. No vendor verdict."
+            ], False
         if res.status_code != 200:
             raise ValueError
         a = res.json()["data"]["attributes"]

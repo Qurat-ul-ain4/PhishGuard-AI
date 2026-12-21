@@ -78,3 +78,8 @@ def lexical(h):
             ]
         ],
     ]
+
+
+def bounded_host(h):
+    # Boundary tokens preserve prefixes and suffixes without using paths.
+    return "^" + h + "$"

@@ -9,3 +9,4 @@ dataset/*.csv
 models/feed.json
 *.db
 .env
+!models/snapshot.joblib

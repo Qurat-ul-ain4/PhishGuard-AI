@@ -6,7 +6,7 @@ from sklearn.linear_model import SGDClassifier, LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 from xgboost import XGBClassifier
-from feature_extraction import root, lexical
+from feature_extraction import root, lexical, bounded_host
 
 data = {}
 with open(sys.argv[1], encoding="utf-8-sig") as f:
@@ -42,12 +42,13 @@ def split(idx, size):
 a, test = split(np.arange(len(y)), 0.15)
 a, val = split(a, 0.15 / 0.85)
 train, cal = split(a, 0.1 / 0.7)
+hosts = np.array([bounded_host(h) for h in hosts])
 v = TfidfVectorizer(
-    analyzer="char", ngram_range=(2, 5), min_df=5, max_features=30000, dtype=np.float32
+    analyzer="char", ngram_range=(2, 5), min_df=5, max_features=65000, dtype=np.float32
 )
 m = [
     SGDClassifier(
-        loss="log_loss", alpha=0.000003, max_iter=250, tol=1e-5, random_state=42
+        loss="log_loss", alpha=0.000001, max_iter=350, tol=1e-5, random_state=42
     ),
     RandomForestClassifier(
         n_estimators=48, max_depth=12, min_samples_leaf=12, n_jobs=2, random_state=42
@@ -77,7 +78,16 @@ p = blend.predict_proba(scores(val))[:, 1]
 cut = float(np.quantile(p[y[val] == 0], 0.99, method="higher"))
 print("Validation upper threshold", cut, flush=True)
 low = min(0.4, float(np.quantile(p[y[val] == 1], 0.1)))
+from sklearn.metrics import roc_curve
+
+fv, rv, tv = roc_curve(y[val], p)
+acc = rv * y[val].mean() + (1 - fv) * (1 - y[val].mean())
+target = tv[np.flatnonzero(rv >= 0.95)[0]]
+best = tv[np.argmax(acc)]
+if np.any((acc >= 0.95) & (rv >= 0.95)):
+    cut = tv[np.argmax(np.where((acc >= 0.95) & (rv >= 0.95), acc, -1))]
 s = scores(test)
+print("Validation", max(acc), max(acc[rv >= 0.95]), flush=True)
 
 
 def metrics(p, t):
@@ -96,10 +106,14 @@ report = dict(
     split_sizes=list(map(len, [train, cal, val, test])),
     low=low,
     high=cut,
+    validation_best_accuracy=float(max(acc)),
+    validation_best_accuracy_at_95_recall=float(max(acc[rv >= 0.95])),
+    high_recall_experiment=metrics(blend.predict_proba(s)[:, 1], target),
+    best_accuracy_experiment=metrics(blend.predict_proba(s)[:, 1], best),
     weights=blend.coef_.tolist(),
     ensemble=metrics(blend.predict_proba(s)[:, 1], cut),
     ensemble_at_previous_cutoff=metrics(
-        blend.predict_proba(s)[:, 1], 0.7806299560886472
+        blend.predict_proba(s)[:, 1], 0.8192846325973425
     ),
     individual_at_half=[metrics(col, 0.5) for col in s.T],
 )

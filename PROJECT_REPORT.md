@@ -1,4 +1,4 @@
-# PhishGuard AI v2.2
+# PhishGuard AI v2.3
 Information Security · URL classification and risk explanations
 
 ## Why the detector changed
@@ -7,7 +7,7 @@ The supplied PhiUSIIL CSV contains 134,850 legitimate addresses with no nonempty
 
 ## Method
 
-The training script converts internationalized hostnames to ASCII, removes a leading www, collapses duplicate hosts and drops hosts with conflicting labels. The bundled Public Suffix List includes private suffixes. Domain groups stay in one partition. Base training used 131,596 hosts, logistic stacking 21,349, threshold selection 32,661 and final testing 33,430. Models use character two-grams through five-grams or 44 numeric features covering character diversity, digit and consonant runs, suffixes, subdomain depth and related patterns. Length of the full URL never contributes to the score.
+The training script converts internationalized hostnames to ASCII, removes a leading www, collapses duplicate hosts and drops hosts with conflicting labels. The bundled Public Suffix List includes private suffixes. Domain groups stay in one partition. Base training used 131,596 hosts, logistic stacking 21,349, threshold selection 32,661 and final testing 33,430. Models use boundary-marked character two-grams through five-grams or 44 numeric features covering character diversity, digit and consonant runs, suffixes, subdomain depth and related patterns. Length of the full URL never contributes to the score.
 
 The upper cutoff is the 99th percentile of legitimate validation scores using the higher observed quantile. The lower cutoff uses the tenth percentile of phishing validation scores capped at 0.4. The score measures model patterns and is not a verified probability. Host recognition can reduce intermediate uncertainty. Confirmed feed matches, user information, brand confusion and other warnings take priority. An unknown educational domain is not assumed safe. AIOU portal identification follows the [university guide](https://www.aiou.edu.pk/sites/default/files/2026-05/Student%20CMS%20Guide%20May%202026.pdf).
 
@@ -15,14 +15,18 @@ The upper cutoff is the 99th percentile of legitimate validation scores using th
 
 | Actual class | Below upper threshold | At or above upper threshold |
 | --- | ---: | ---: |
-| Legitimate | 19,957 | 199 |
-| Phishing | 4,081 | 9,193 |
+| Legitimate | 19,945 | 211 |
+| Phishing | 3,928 | 9,346 |
 
-The upper threshold produces 87.20% accuracy, 97.88% precision, 69.26% recall and a 0.99% false positive rate. Many phishing hosts fall below that threshold. Some receive caution or stronger rule alerts. These figures describe only the hostname ensemble. They do not measure the final verdict, live reputation or future performance. The older ZIP used a different split and sample unit, so direct improvement percentages would be misleading.
+At the 0.8067 cutoff chosen on validation, hostname accuracy is 87.62%, recall 70.41%, precision 97.79% and the false positive rate 1.05%. On the same 33,430 hosts, v2.2 had 87.20% accuracy and 69.26% recall. This update catches 153 more phishing hosts and produces 12 more false alarms. These are ensemble metrics before rules and reputation checks. Repeatedly comparing versions on this holdout makes independent validation necessary.
 
-## Comparison with v2.1
+## Target check
 
-The previous operating point correctly classified 28,026 of the same 33,430 hosts (83.83% accuracy). The new one correctly classifies 29,150. It catches 1,123 additional phishing hosts with one fewer false alarm. Both versions target about 1% false positives on validation. At the old cutoff the new classifier also improved recall, but produced 251 false positives. The released cutoff is 0.8193. The holdout was reused for comparison, so a new time-separated sample is still needed for independent verification.
+No validation threshold achieved 95% on both metrics. The high-recall candidate yielded 95.48% recall but only 65.94% accuracy on the test set, including 10,787 false positives. It is not deployed. See metrics.json for the separate validation and test results.
+
+## Optional HTML classifier
+
+A separate HistGradientBoosting model was fitted to 15 supplied page attributes with 190,191 training records and 45,604 test records separated by domain. Test accuracy was 99.16% and recall 98.50% (102 false positives and 280 misses). This is a different task and split. Those numbers apply only to precomputed PhiUSIIL attributes. Differences in how the dataset was collected can inflate them. Static parsing in page_model.py approximates these fields, including stylesheet and social link counts. Raw HTML accuracy remains unmeasured. Static uploads cannot establish the source or evaluate dynamically rendered content. The app displays this experimental result separately.
 
 ## Verification and limitations
 

@@ -22,6 +22,50 @@ mode = st.radio(
 if s.get("lastmode") != mode:
     s.results = []
     s.lastmode = mode
+
+
+def remember(setting):
+    s[setting] = s["widget_" + setting]
+
+
+def provider(name, key, setting):
+    available = bool(os.getenv(key))
+    return st.checkbox(
+        name,
+        value=available and s.get(setting, True),
+        disabled=not available,
+        key="widget_" + setting,
+        on_change=remember,
+        args=(setting,),
+    )
+
+
+online = vt = False
+if mode == "Single URL":
+    st.caption(
+        "Online checks are on by default. Switch both off for private domains. Paths, query strings and fragments stay out of provider requests."
+    )
+    with st.expander("Privacy & optional checks", expanded=True):
+        services()
+        online = provider(
+            "Send origin only to Google Safe Browsing",
+            "SAFE_BROWSING_KEY",
+            "use_google",
+        )
+        vt = provider("Send hostname only to VirusTotal", "VT_API_KEY", "use_vt")
+    st.caption(
+        "Selected checks · "
+        + (
+            ", ".join(
+                n
+                for n, b in [("Google Safe Browsing", online), ("VirusTotal", vt)]
+                if b
+            )
+            or "Local only"
+        )
+    )
+else:
+    st.caption("Bulk and QR scans use local checks only.")
 with st.form("scan", clear_on_submit=True):
     if mode == "Single URL":
         raw = st.text_input(
@@ -36,20 +80,7 @@ with st.form("scan", clear_on_submit=True):
     st.caption(
         "The scanner never opens your link. Remove passwords, private tokens and personal details before scanning."
     )
-    with st.expander("Privacy & optional checks"):
-        if mode == "Single URL":
-            services()
-            online = st.checkbox(
-                "Send origin only to Google Safe Browsing",
-                disabled=not os.getenv("SAFE_BROWSING_KEY"),
-            )
-            vt = st.checkbox(
-                "Send hostname only to VirusTotal", disabled=not os.getenv("VT_API_KEY")
-            )
-        else:
-            online = vt = False
-            st.caption("Bulk and QR scans use local checks only.")
-        keep = st.checkbox("Keep domain and verdict in this session (last 25)")
+    keep = st.checkbox("Keep domain and verdict in this session (last 25)")
     submit = st.form_submit_button("Analyze", type="primary", use_container_width=True)
 if submit:
     s.results = []
@@ -157,6 +188,14 @@ for i, r in enumerate(s.results):
                     try:
                         for note in inspect_html(r["host"], html.getvalue()):
                             st.text(note)
+                        from page_model import page_result
+
+                        try:
+                            st.info(page_result(html.getvalue()))
+                        except ValueError:
+                            st.caption(
+                                "Provide a complete HTML document with html and body tags for page scoring."
+                            )
                     except Exception:
                         st.error("Cannot read snapshot. Check size and format.")
         st.download_button(

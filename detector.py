@@ -4,7 +4,7 @@ from pathlib import Path
 from evidence import domain_report
 from functools import lru_cache
 from difflib import SequenceMatcher
-from feature_extraction import root, lexical, psl
+from feature_extraction import root, lexical, psl, bounded_host
 
 BASE = Path(__file__).parent
 NAMES = ["Character n-grams", "Random Forest", "XGBoost"]
@@ -40,7 +40,7 @@ def load():
 def predict(host):
     v, models, blend, low, high = load()
     h = host.removeprefix("www.")
-    row = v.transform([h])
+    row = v.transform([bounded_host(h)])
     nums = [lexical(h)]
     scores = [
         float(m.predict_proba(nums if i else row)[0, 1]) for i, m in enumerate(models)

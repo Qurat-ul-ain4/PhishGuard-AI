@@ -1,0 +1,34 @@
+{
+  "inputs": [
+    "LineOfCode",
+    "LargestLineLength",
+    "HasTitle",
+    "HasDescription",
+    "NoOfiFrame",
+    "HasHiddenFields",
+    "HasPasswordField",
+    "NoOfImage",
+    "NoOfCSS",
+    "NoOfJS",
+    "HasCopyrightInfo",
+    "HasSocialNet",
+    "HasSubmitButton",
+    "IsResponsive",
+    "HasFavicon"
+  ],
+  "train": 190191,
+  "test": 45604,
+  "matrix": [
+    [
+      26855,
+      102
+    ],
+    [
+      280,
+      18367
+    ]
+  ],
+  "accuracy": 0.9916235417945795,
+  "recall": 0.9849841797608194,
+  "precision": 0.9944772321186853
+}

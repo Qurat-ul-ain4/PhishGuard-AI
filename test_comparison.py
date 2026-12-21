@@ -294,3 +294,43 @@ def test_release_metrics_and_features():
     (tn, fp), (fn, tp) = report["ensemble"]["matrix"]
     assert tn + fp == 20156 and fn + tp == 13274
     assert tn + tp > 28026 and tp > 8070 and fp / (tn + fp) < 0.011
+
+
+def test_online_defaults_and_opt_out():
+    with patch.dict(
+        "os.environ", {"VT_API_KEY": "mock", "SAFE_BROWSING_KEY": "mock"}
+    ), patch("detector.requests.get") as get:
+        get.return_value.status_code = 200
+        get.return_value.json.side_effect = [
+            {},
+            {"data": {"attributes": {"last_analysis_stats": {"malicious": 0}}}},
+        ]
+        app = AppTest.from_file("app.py", default_timeout=30).run()
+        assert [c.value for c in app.checkbox] == [True, True, False]
+        app.text_input[0].set_value(
+            "https://www.linkedin.com/in/sample-student?token=private"
+        )
+        app.button[0].click().run()
+        assert (
+            not app.exception
+            and get.call_count == 2
+            and "private" not in str(get.call_args_list)
+        )
+        app.checkbox[0].uncheck().run()
+        app.checkbox[1].uncheck().run()
+        app.text_input[0].set_value("https://enrollment.aiou.edu.pk")
+        app.button[0].click().run()
+        assert not app.exception and get.call_count == 2
+        app.radio[0].set_value("Bulk").run()
+        app.radio[0].set_value("Single URL").run()
+        assert not any(c.value for c in app.checkbox)
+
+
+def test_page_parser():
+    from page_model import page_features, page_result
+
+    html = b'<html><head><title>Example</title></head><body><img><input type="password"><script></script></body></html>'
+    assert page_features(html)[6:10] == [1, 1, 0, 1]
+    assert "model score" in page_result(html)
+    with pytest.raises(ValueError):
+        page_result(b"<img>")
