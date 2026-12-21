@@ -1,5 +1,7 @@
 # PhishGuard AI
 
+[Open the live scanner](https://phishguard-ai-argaof9kdvyxmvnwudyndg.streamlit.app/) · [Evaluation report](PROJECT_REPORT.md) · [Combined benchmark](combined_metrics.json)
+
 Streamlit URL review for an Information Security course. The app checks the actual hostname, displays three model estimates and explains the address evidence behind each decision. Single URL scans automatically request eligible public HTTPS pages. Disable all three online checks before submitting private addresses.
 
 ## Run
@@ -12,7 +14,7 @@ Use Python 3.12 in a virtual environment. The entry point is app.py.
 For regression tests run the following from the repository root.
 
     python -m pip install pytest qrcode
-    python -m pytest -q test_comparison.py
+    python -m pytest -q
 
 Try a LinkedIn profile, a university portal and a misleading address in Bulk mode. The examples below are test inputs. The final example should trigger a warning.
 
